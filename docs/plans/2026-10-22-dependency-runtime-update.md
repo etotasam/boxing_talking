@@ -12,7 +12,7 @@ Laravel/PHPのS0〜S9で確保した公開動作とデータ互換性を維持�
 
 確認日: **2026-11-03 JST**。P0〜P3とP4の個別実装・元統合は保存済み。P5は保存・元統合まで完了し、通常MySQL8.4.13の利用を再開済み。**P6-1〜P6-5は承認済み縮小範囲の検証を確認済み。工程2の結果・残課題整理を行い、P6-6の独立最終レビューPASS・必須指摘なし。工程3でP6専用8コンテナを停止し、証跡等をarchiveへ保全済み。停止/保全と削除候補のReviewer確認PASS後、承認されたcontainer/networkと検証ソースを削除し、生成3dirをゴミ箱へ移動した。削除後の独立確認PASS・必須指摘なし。今回の検証記録と整理差分は本コミットで保存し、push未実施。本番公開可とは別判定。** 作業先は元worktreeの`codex/laravel-php-upgrade`。
 
-[計画一覧](README.md)から履歴を辿れる。監査・版情報は記載した確認時点の値。[P6-5再監査](archive/dependency-runtime/2026-11-02-final-audit-review.md)は2026-11-02取得・11月3日レビュー確認で、修正候補は未適用。過去の判断・監査推移・branch運用は末尾の履歴へ分ける。
+[計画一覧](README.md)から履歴を辿れる。監査・版情報は記載した確認時点の値。[P6-5再監査](archive/dependency-runtime/2026-11-02-final-audit-review.md)は2026-11-02取得・11月3日レビュー確認の履歴。現行ロックの結果は[2026-11-30のComposer再監査](#composer再監査2026-11-30)を参照。過去の判断・監査推移・branch運用は末尾の履歴へ分ける。
 
 | 段階 | 現在の状態 | 保存先・根拠 |
 | --- | --- | --- |
@@ -28,20 +28,42 @@ Laravel/PHPのS0〜S9で確保した公開動作とデータ互換性を維持�
 
 P5完了commit/branchと復旧資材を保持し、元worktreeで作業を継続する。P6の追加機能検証は終了し、日次は今回のテスト、queueはP5成功証跡を再利用。最小PC/SPのbuild/Web/API接続も成功した。
 
-1. 工程2の[結果・残課題集計](archive/dependency-runtime/2026-11-02-security-runtime-final-check.md)は独立Reviewer最終確認PASS・必須指摘なし。追加の全件テストや再監査・版更新は行っていない。
+1. 工程2の[結果・残課題集計](archive/dependency-runtime/2026-11-02-security-runtime-final-check.md)は独立Reviewer最終確認PASS・必須指摘なし。P6の当該工程では、追加の全件テスト・再監査・版更新は行っていない。
 2. 工程3でP6専用8コンテナを停止し、証跡・正本ハーネス・監査/preflightをGit除外`docker/db/p6-archive/20261103/`へ保全した。通常4metadata不変・4volume/参照image保持を確認。その後ユーザー承認により専用Compose/ハーネスとP6 container/networkを削除、runtime/元audit/preflightをゴミ箱へ移動した。archive/4volume/参照image/P5保存物は保持し、削除後の独立確認PASS・必須指摘なし。ゴミ箱消去・commit/pushは未実施。
-3. Mimeと本番運用・定期DBバックアップは下記の別課題として保持する。既に通常書込み再開済みなので、旧DBへの無断単純rollbackはしない。
+3. Composer再監査の残件、本番運用、定期DBバックアップは別課題として扱う。既に通常書込み再開済みなので、旧DBへの無断単純rollbackはしない。
 
 ### 残課題
 
 追加整理（2026-11-03）: ユーザーの保持方針変更と削除承認により、停止済み検証コンテナ18件・未使用image17件を除去。通常稼働4コンテナと4imageのみを保持し、全30volume/実backup/旧my_data/P5・P6 archiveは保持した。旧MySQL imageは当時の版/digestから必要時に再取得する方針で、過去のimage保持記録は当時の履歴と区別する。追加整理の削除後独立確認PASS・必須指摘なし。アプリ/依存lock/通常Composeの変更・追加テスト・commit/pushなし。
 
 - **frontend監査**: 2026-11-02のP4j調査でmoderate14/devのみ・omit-dev0、2advisory。minimatch/globの修正版を上位の依存範囲がまだ許容せず、通常更新だけの解消経路は確認できなかった。候補ESLint10.14.0は未適用、実版は10.13.0。2026-11-13のユーザー判断で、指摘を未対応のまま今回の対応を終了。将来見直す場合の[再評価条件](archive/dependency-runtime/2026-11-02-frontend-moderate-advisories.md#risks--再開条件)を参照。
-- **Composer監査**: P2確認時点でSymfony Mime medium1件（symfony/mime7.4.19、PKSA-wtxr-p26d-nn42 / CVE-2026-45070）が残存。P6-5再監査でも残存。Symfony公式の誤記訂正と照合し、修正版7.4.22を確認した。backend依存の別更新提案とし、未適用のまま。0件とは扱わない。[P2記録](archive/dependency-runtime/2026-10-29-backend-jwt-security.md#残存監査p2対象外)。
+- **Composer監査**: Symfony MimeのCVE-2026-45070と、[Mailer 7.4.24への単体更新](archive/dependency-runtime/2026-11-30-symfony-mailer-security-update.md)で対応した2件は検出されなかった。開発依存込み・実行時依存のみの両監査で、Laravel・HttpKernel・Routingの同じ4件が残る。
 - **Node**: 2026-11-04に24.22.2の公式image取得・Dockerfile更新・隔離検証・通常環境への反映まで完了。暫定版の残課題は解消。下記の更新記録を参照。
 - **本番・外部接続**: 本番HTTPS/Cookie/CSRF/CORS、実鍵の強度・適合性、外部SMTP/S3、queue/cron・監視・本番切替と復旧は未確認・未実施。本番公開承認は含まない。
 - **検証範囲**: P1は承認により既存backendテストまでに限定し、新規テスト・SES補足・SDK/JMESPath smokeは未実施。VoteIcon単独storyのRecoilRoot不足も既知の制限として残る。
 - **DB記録の限界**: P4統合では統合前の内容hashを保存時に上書きしたため、統合前からの全内容不変は証明できない。統合前後の件数と、home GET後から後続読取終了までの全20table内容/schema hash一致を確認した。P1〜P3統合の前後比較とは区別する。[P4統合結果](archive/dependency-runtime/2026-11-02-frontend-main-integration.md)。
+
+### Composer再監査（2026-11-30）
+
+PR #220（`2556a09d`）で `symfony/mime` は 7.4.22 に更新済み。[Symfony公式の訂正](https://symfony.com/blog/about-the-security-entries-in-symfony-5-4-55-6-4-49-7-4-22-and-8-1-10)で示された修正版と一致し、両監査で `PKSA-wtxr-p26d-nn42`（CVE-2026-45070）および Mime の指摘は検出されなかった。
+
+プロジェクトのDockerfileと同じ Composer 2.9.4 のイメージを一時コンテナとして使用し、`backend/` を読み取り専用でマウントして現行ロックを監査した。
+
+| 実行コマンド | 指摘 | 終了コード |
+| --- | --- | --- |
+| `composer audit --locked --format=json` | 4パッケージ・6件 | 1（指摘あり） |
+| `composer audit --locked --no-dev --format=json` | 同じ4パッケージ・6件 | 1（指摘あり） |
+
+両方とも保守終了パッケージの報告は0件。Mailer 7.4.24への単体更新前の内訳は以下のとおり。
+
+| パッケージ | ロック版 | 指摘 |
+| --- | --- | --- |
+| `laravel/framework` | 13.38.0 | CVE-2026-128083（`PKSA-yxbx-3c9s-cjt9`） |
+| `symfony/http-kernel` | 7.4.23 | CVE-2026-133743（`PKSA-k1tg-4k6j-w4xf`） |
+| `symfony/mailer` | 7.4.19 | CVE-2026-133751（`PKSA-vqxj-j8fm-1q3k`）、CVE-2026-133755（`PKSA-9r8k-3vgs-8f3v`） |
+| `symfony/routing` | 7.4.23 | CVE-2026-133746（`PKSA-pbtx-4qgh-mmkh`）、CVE-2026-133754（`PKSA-2vy6-qchn-f13r`） |
+
+Mime再監査時の変更は計画文書のみのため、アプリの回帰テストは省略した。その後、同日中にMailerのみ7.4.24へ更新し、両コマンドを再実行した。MailerのCVE-2026-133751とCVE-2026-133755が消え、両監査で同じ3パッケージ・4件が残った（終了コード1、保守終了パッケージ0件）。Mimeは7.4.22のままで、両監査とも指摘はなかった。
 
 ### Node 24.22.2へのパッチ更新（2026-11-04）
 
