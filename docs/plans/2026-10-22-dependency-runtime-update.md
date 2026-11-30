@@ -30,14 +30,14 @@ P5完了commit/branchと復旧資材を保持し、元worktreeで作業を継続
 
 1. 工程2の[結果・残課題集計](archive/dependency-runtime/2026-11-02-security-runtime-final-check.md)は独立Reviewer最終確認PASS・必須指摘なし。P6の当該工程では、追加の全件テスト・再監査・版更新は行っていない。
 2. 工程3でP6専用8コンテナを停止し、証跡・正本ハーネス・監査/preflightをGit除外`docker/db/p6-archive/20261103/`へ保全した。通常4metadata不変・4volume/参照image保持を確認。その後ユーザー承認により専用Compose/ハーネスとP6 container/networkを削除、runtime/元audit/preflightをゴミ箱へ移動した。archive/4volume/参照image/P5保存物は保持し、削除後の独立確認PASS・必須指摘なし。ゴミ箱消去・commit/pushは未実施。
-3. Composer更新差分の統合・本番反映時の確認、本番運用、定期DBバックアップは別課題として扱う。既に通常書込み再開済みなので、旧DBへの無断単純rollbackはしない。
+3. Composer更新の本番反映と反映時の確認、本番運用、定期DBバックアップは別課題として扱う。既に通常書込み再開済みなので、旧DBへの無断単純rollbackはしない。
 
 ### 残課題
 
 追加整理（2026-11-03）: ユーザーの保持方針変更と削除承認により、停止済み検証コンテナ18件・未使用image17件を除去。通常稼働4コンテナと4imageのみを保持し、全30volume/実backup/旧my_data/P5・P6 archiveは保持した。旧MySQL imageは当時の版/digestから必要時に再取得する方針で、過去のimage保持記録は当時の履歴と区別する。追加整理の削除後独立確認PASS・必須指摘なし。アプリ/依存lock/通常Composeの変更・追加テスト・commit/pushなし。
 
 - **frontend監査**: 2026-11-02のP4j調査でmoderate14/devのみ・omit-dev0、2advisory。minimatch/globの修正版を上位の依存範囲がまだ許容せず、通常更新だけの解消経路は確認できなかった。候補ESLint10.14.0は未適用、実版は10.13.0。2026-11-13のユーザー判断で、指摘を未対応のまま今回の対応を終了。将来見直す場合の[再評価条件](archive/dependency-runtime/2026-11-02-frontend-moderate-advisories.md#risks--再開条件)を参照。
-- **Composer監査**: 残る4件は作業ブランチで対処済み。更新後のロックは開発依存込み・実行時依存のみの両監査で指摘0件。本番反映・本番環境での確認は未実施。経緯は下記の再監査記録を参照。
+- **Composer監査**: 残る4件に対応し、PR #230（`d933ebcc`）で `develop` に統合済み。更新後のロックは開発依存込み・実行時依存のみの両監査で指摘0件。本番反映と反映時の確認は未実施。経緯は下記の再監査記録を参照。
 - **Node**: 2026-11-04に24.22.2の公式image取得・Dockerfile更新・隔離検証・通常環境への反映まで完了。暫定版の残課題は解消。下記の更新記録を参照。
 - **本番・外部接続**: 本番HTTPS/Cookie/CSRF/CORS、実鍵の強度・適合性、外部SMTP/S3、queue/cron・監視・本番切替と復旧は未確認・未実施。本番公開承認は含まない。
 - **検証範囲**: P1は承認により既存backendテストまでに限定し、新規テスト・SES補足・SDK/JMESPath smokeは未実施。VoteIcon単独storyのRecoilRoot不足も既知の制限として残る。
@@ -65,7 +65,7 @@ PR #220（`2556a09d`）で `symfony/mime` は 7.4.22 に更新済み。[Symfony�
 
 Mime再監査時の変更は計画文書のみのため、アプリの回帰テストは省略した。その後、同日中に[Mailerのみ7.4.24へ更新](archive/dependency-runtime/2026-11-30-symfony-mailer-security-update.md)し、両コマンドを再実行した。MailerのCVE-2026-133751とCVE-2026-133755が消え、両監査で同じ3パッケージ・4件が残った（終了コード1、保守終了パッケージ0件）。Mimeは7.4.22のままで、両監査とも指摘はなかった。
 
-その後、[Composer 実行時依存のセキュリティ更新](archive/dependency-runtime/2026-11-30-composer-runtime-security-update.md#outcome)で残る4件に対応した。`codex/composer-runtime-security-update` の未コミット差分では、開発依存込み・`--no-dev` の両監査でアドバイザリー・保守終了パッケージともに0件（終了コード0）。隔離回帰確認と最終レビューは完了したが、統合・本番反映や本番環境での確認は行っていない。
+その後、[Composer 実行時依存のセキュリティ更新](archive/dependency-runtime/2026-11-30-composer-runtime-security-update.md#outcome)で残る4件に対応した。更新後のロックでは、開発依存込み・`--no-dev` の両監査でアドバイザリー・保守終了パッケージともに0件（終了コード0）だった。隔離回帰確認と最終レビューを完了し、作業ブランチのコミット `b8ec6643` と同じ内容が PR #230（`d933ebcc`）で `develop` に統合された。本番反映と反映時の確認は未実施。
 
 ### Node 24.22.2へのパッチ更新（2026-11-04）
 
