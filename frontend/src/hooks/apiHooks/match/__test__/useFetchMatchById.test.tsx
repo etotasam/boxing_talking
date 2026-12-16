@@ -33,7 +33,9 @@ describe('useFetchMatchById', () => {
 
     await waitFor(() => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
-      expect(mocks.get).toHaveBeenCalledWith(`${API_PATH.MATCH}/${match.id}/show`);
+      expect(mocks.get).toHaveBeenCalledWith(`${API_PATH.MATCH}/${match.id}/show`, {
+        signal: expect.any(AbortSignal),
+      });
       expect(result.current.data).toEqual(match);
       expect(result.current.isError).toBe(false);
     });

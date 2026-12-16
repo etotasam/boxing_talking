@@ -3,6 +3,7 @@ import { ROUTE_PATH } from '@/constants/routePath';
 import { Home } from '@/page/Home';
 import { Match } from '@/page/Match';
 import { PastMatch } from '@/page/PastMatch';
+import { MatchScorecard } from '@/page/MatchScorecard';
 
 import { BoxerRegister } from '@/page/Admin/BoxerRegister';
 import { BoxerEdit } from '@/page/Admin/BoxerEdit';
@@ -35,6 +36,7 @@ function App() {
             <Route element={<ContentLayout />}>
               <Route path={ROUTE_PATH.PAST_MATCH_SINGLE} element={<PastMatch />} />
               <Route path={ROUTE_PATH.MATCH} element={<Match />} />
+              <Route path={ROUTE_PATH.MATCH_SCORECARD} element={<MatchScorecard />} />
               {/* //? </ContentLayout> */}
             </Route>
 

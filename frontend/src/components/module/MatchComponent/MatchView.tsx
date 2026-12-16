@@ -2,6 +2,7 @@ import { MatchDataType } from '@/types';
 import { MatchPredictionsType } from '@/types';
 
 import { MatchInfo } from './component/MatchInfo';
+import { MatchScorecardLink } from './component/MatchInfo/components/MatchScorecardLink';
 import { PostComment } from './component/PostComment';
 import { PredictionVoteModal } from './component/PredictionVoteModal';
 import { MatchCommentsModal } from './component/MatchCommentsModal';
@@ -83,6 +84,7 @@ const MainContent = ({
           isMatchPredictionsLoading={isMatchPredictionsLoading}
           isShowVoteButton={isShowVoteIcon}
           showPredictionModal={showPredictionModal}
+          scorecardLink={<MatchScorecardLink matchId={matchData.id} />}
         />
       </div>
       <MatchCommentsModal matchId={matchData.id} />

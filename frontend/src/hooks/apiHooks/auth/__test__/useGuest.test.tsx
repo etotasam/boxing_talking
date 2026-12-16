@@ -56,7 +56,7 @@ describe('useGuest', () => {
 
     await waitFor(() => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
-      expect(mocks.get).toHaveBeenCalledWith(API_PATH.GUEST);
+      expect(mocks.get).toHaveBeenCalledWith(API_PATH.GUEST, { signal: expect.any(AbortSignal) });
       expect(result.current.data).toBe(true);
       expect(result.current.isError).toBe(false);
     });
@@ -69,7 +69,7 @@ describe('useGuest', () => {
 
     await waitFor(() => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
-      expect(mocks.get).toHaveBeenCalledWith(API_PATH.GUEST);
+      expect(mocks.get).toHaveBeenCalledWith(API_PATH.GUEST, { signal: expect.any(AbortSignal) });
       expect(result.current.data).toBe(false);
       expect(result.current.isError).toBe(false);
     });

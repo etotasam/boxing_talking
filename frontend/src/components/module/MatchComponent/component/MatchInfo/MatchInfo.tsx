@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MatchDataType, MatchPredictionsType } from '@/types';
 import { BoxersData } from './components/BoxersData';
 import { Grade } from './components/Grade';
@@ -13,6 +14,7 @@ type MatchInfoPropsType = {
   isShowVoteButton?: boolean;
   showPredictionModal?: () => void;
   className?: string;
+  scorecardLink?: ReactNode;
 };
 
 export const MatchInfo = ({
@@ -22,6 +24,7 @@ export const MatchInfo = ({
   isMatchPredictionsLoading = false,
   isShowVoteButton = false,
   showPredictionModal,
+  scorecardLink,
 }: MatchInfoPropsType) => {
   return (
     <>
@@ -34,6 +37,7 @@ export const MatchInfo = ({
             venue={matchData.venue}
           />
           <BoxersData matchData={matchData} />
+          {scorecardLink}
           <TaleOfTheTape
             redBoxer={matchData.redBoxer}
             blueBoxer={matchData.blueBoxer}

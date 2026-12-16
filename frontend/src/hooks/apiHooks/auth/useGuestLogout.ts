@@ -32,6 +32,7 @@ export const useGuestLogout = () => {
   const guestLogout = useCallback(() => {
     mutate(undefined, {
       onSuccess: () => {
+        void queryClient.cancelQueries({ queryKey: [QUERY_KEY.GUEST] });
         queryClient.removeQueries({ queryKey: [QUERY_KEY.PREDICTION] });
         queryClient.removeQueries({ queryKey: [QUERY_KEY.MATCH_PREDICTIONS] });
         refetchMatchPrediction();

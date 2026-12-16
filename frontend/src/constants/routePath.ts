@@ -1,6 +1,7 @@
 export const ROUTE_PATH = {
   HOME: '/',
   MATCH: '/match',
+  MATCH_SCORECARD: '/match/:matchId/scorecard',
   PAST_MATCHES: '/matches/past',
   PAST_MATCH_SINGLE: '/match/past',
   ADMIN: '/admin',

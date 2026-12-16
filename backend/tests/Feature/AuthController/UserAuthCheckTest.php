@@ -39,7 +39,8 @@ class UserAuthCheckTest extends TestCase
     $response = $this->get('/api/user');
 
     $response->assertSuccessful()
-      ->assertJsonFragment(["name" => 'auth user name']);
+      ->assertJsonPath('data.id', (string) $this->user->id)
+      ->assertJsonPath('data.name', 'auth user name');
   }
 
   /**

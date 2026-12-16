@@ -1,0 +1,576 @@
+import '@testing-library/jest-dom/vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { HelmetProvider } from 'react-helmet-async';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Axios } from '@/api/axios';
+import { API_PATH } from '@/constants/apiPath';
+import { MatchScorecardLink } from '@/components/module/MatchComponent/component/MatchInfo/components/MatchScorecardLink';
+import { FinishScorecardDialog } from '@/components/module/Scorecard/FinishScorecardDialog';
+import { ROUTE_PATH } from '@/constants/routePath';
+import { QUERY_KEY } from '@/constants/queryKeys';
+import { match } from '@/hooks/apiHooks/match/__test__/testUtils';
+import { createQueryClient } from '@/queryClient';
+import type { ScorecardSettings } from '@/types/match';
+import { MatchScorecard } from '../MatchScorecard';
+
+const scorecard = {
+  scheduledRounds: 8,
+  opensAt: '2026-12-10T00:00:00+09:00',
+  closesAt: '2026-12-18T00:00:00+09:00',
+  serverNow: '2026-12-10T12:00:00+09:00',
+};
+const detailUrl = `${ROUTE_PATH.PAST_MATCH_SINGLE}?match_id=${match.id}`;
+const scorecardUrl = `/match/${match.id}/scorecard`;
+
+const mockScorecard = (
+  data: { data: typeof match; scorecard: ScorecardSettings } = { data: match, scorecard }
+) => {
+  const loadMatch = vi.fn().mockResolvedValue({ data });
+  const get = vi.spyOn(Axios, 'get').mockImplementation(async (url) => {
+    if (url === API_PATH.USER) return { data: { data: null } };
+    if (url === API_PATH.GUEST) return { data: true };
+    return loadMatch();
+  });
+  return { get, loadMatch };
+};
+
+const createGuestClient = () => {
+  const client = createQueryClient();
+  client.setQueryData([QUERY_KEY.AUTH], null);
+  client.setQueryData([QUERY_KEY.GUEST], true);
+  return client;
+};
+
+const renderRoutes = (path: string, client = createGuestClient()) =>
+  render(
+    <QueryClientProvider client={client}>
+      <HelmetProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path={ROUTE_PATH.MATCH_SCORECARD} element={<MatchScorecard />} />
+            <Route
+              path={ROUTE_PATH.PAST_MATCH_SINGLE}
+              element={<MatchScorecardLink matchId={match.id} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </HelmetProvider>
+    </QueryClientProvider>
+  );
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const scoreRed = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: '1Rを採点' }));
+  fireEvent.click(screen.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ }));
+  fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+  expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+};
+
+const seedRounds = (rounds: number[]) => {
+  const counts = { knockdowns: 0, deductions: 0 };
+  localStorage.setItem(
+    `boxing-talking:scorecard:v1:guest:${match.id}`,
+    JSON.stringify({
+      rounds: Object.fromEntries(
+        rounds.map((round) => [round, { winner: 'red', red: counts, blue: counts }])
+      ),
+    })
+  );
+};
+
+const openFinish = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'ここまでで終了' }));
+  return within(screen.getByRole('dialog'));
+};
+
+const chooseRedKO = (dialog: ReturnType<typeof within>) => {
+  fireEvent.click(dialog.getByRole('button', { name: 'KO', exact: true }));
+  expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+  fireEvent.click(dialog.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ }));
+};
+
+describe('試合の採点ページ', () => {
+  test('試合詳細から採点表を開き、元の試合詳細へ戻れる', async () => {
+    mockScorecard();
+    renderRoutes(`${ROUTE_PATH.PAST_MATCH_SINGLE}/?match_id=${match.id}`);
+
+    fireEvent.click(await screen.findByRole('link', { name: '試合を採点する' }));
+
+    expect(await screen.findByRole('heading', { name: match.redBoxer.name })).toBeVisible();
+    expect(await screen.findByRole('button', { name: '8Rを採点' })).toBeVisible();
+    const table = screen.getByRole('table', { name: 'ラウンド採点表' });
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(8);
+
+    const back = screen.getByRole('link', { name: '試合詳細に戻る' });
+    expect(back).toHaveAttribute('href', detailUrl);
+    fireEvent.click(back);
+    expect(await screen.findByRole('link', { name: '試合を採点する' })).toBeVisible();
+  });
+
+  test.each([
+    ['受付前', '2026-12-09T23:50:00+09:00', '10日'],
+    ['受付終了', '2026-12-18T00:00:00+09:00', '採点を見る'],
+  ])('%sの試合詳細に受付状態を表示する', async (_, serverNow, expected) => {
+    mockScorecard({ data: match, scorecard: { ...scorecard, serverNow } });
+    renderRoutes(detailUrl);
+
+    expect(await screen.findByText(new RegExp(expected))).toBeVisible();
+    expect(screen.queryByRole('link', { name: '試合を採点する' })).not.toBeInTheDocument();
+  });
+
+  test('直リンクでは試合一覧に戻れ、予定ラウンド数がない場合を案内する', async () => {
+    mockScorecard({ data: match, scorecard: { ...scorecard, scheduledRounds: null } });
+    renderRoutes(scorecardUrl);
+
+    expect(screen.getByRole('link', { name: '試合一覧へ' })).toHaveAttribute('href', '/');
+    expect(await screen.findByText('予定ラウンド数を取得できませんでした。')).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('無効な試合IDでは通信せず、試合が見つからない旨を表示する', () => {
+    const { loadMatch } = mockScorecard();
+    renderRoutes('/match/1e2/scorecard');
+
+    expect(screen.getByText('試合が見つかりませんでした。')).toBeVisible();
+    expect(loadMatch).not.toHaveBeenCalled();
+  });
+
+  test('404では試合が見つからない旨を表示する', async () => {
+    mockScorecard().loadMatch.mockRejectedValue({ status: 404 });
+    renderRoutes(scorecardUrl);
+
+    expect(await screen.findByText('試合が見つかりませんでした。')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '再試行' })).not.toBeInTheDocument();
+  });
+
+  test('通信失敗を案内し、再試行で採点表を表示する', async () => {
+    mockScorecard()
+      .loadMatch.mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ data: { data: match, scorecard } });
+    renderRoutes(scorecardUrl);
+
+    expect(await screen.findByText('試合情報を取得できませんでした。')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+    expect(await screen.findByRole('table', { name: 'ラウンド採点表' })).toBeVisible();
+  });
+
+  test('要求した試合と異なるレスポンスを採点表に表示しない', async () => {
+    mockScorecard({ data: { ...match, id: match.id + 1 }, scorecard });
+    renderRoutes(scorecardUrl);
+
+    expect(await screen.findByText('試合情報を取得できませんでした。')).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('勝者・ダウン・反則減点から点数を計算し、採点表と合計に反映する', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+
+    const rowButton = await screen.findByRole('button', { name: '1Rを採点' });
+    fireEvent.click(rowButton);
+    const dialog = within(screen.getByRole('dialog', { name: '1Rの採点' }));
+    const apply = dialog.getByRole('button', { name: '採点を反映' });
+    const basic = dialog.getByRole('group', { name: '基本点' });
+    const final = dialog.getByRole('group', { name: '最終点' });
+
+    expect(basic).toHaveTextContent('赤 0');
+    expect(basic).toHaveTextContent('青 0');
+    expect(apply).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ }));
+    const blueDown = dialog.getByRole('button', { name: /青コーナー.*のダウンを増やす/ });
+    fireEvent.click(blueDown);
+    expect(basic).toHaveTextContent('赤 10');
+    expect(basic).toHaveTextContent('青 8');
+    fireEvent.click(dialog.getByRole('button', { name: /赤コーナー.*のダウンを増やす/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /赤コーナー.*の減点を増やす/ }));
+    expect(final).toHaveTextContent('赤 9');
+    expect(final).toHaveTextContent('青 9');
+
+    fireEvent.click(dialog.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ }));
+    expect(final).toHaveTextContent('赤 8');
+    expect(final).toHaveTextContent('青 10');
+    fireEvent.click(apply);
+    expect(await screen.findByText('赤の合計点 8')).toBeInTheDocument();
+    expect(screen.getByText('青の合計点 10')).toBeInTheDocument();
+    expect(rowButton).toHaveFocus();
+    expect(
+      within(rowButton.closest('tr')!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent)
+    ).toEqual(['8', '10']);
+  });
+
+  test('上限は項目ごとに適用し、編集のキャンセル・Escape・採点の取り消しができる', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+
+    const rowButton = await screen.findByRole('button', { name: '1Rを採点' });
+    fireEvent.click(rowButton);
+    const firstDialog = within(screen.getByRole('dialog'));
+    const plus = firstDialog.getByRole('button', { name: /赤コーナー.*の減点を増やす/ });
+    for (let count = 0; count < 3; count += 1) fireEvent.click(plus);
+    expect(plus).toBeDisabled();
+    expect(firstDialog.getByRole('button', { name: /赤コーナー.*のダウンを増やす/ })).toBeEnabled();
+    expect(firstDialog.getByRole('button', { name: /青コーナー.*の減点を増やす/ })).toBeEnabled();
+    fireEvent.click(firstDialog.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ }));
+    fireEvent.click(firstDialog.getByRole('button', { name: '採点を反映' }));
+    expect(await screen.findByText('赤の合計点 7')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '2Rを採点' }));
+    expect(screen.getByRole('button', { name: /赤コーナー.*の減点を増やす/ })).toBeEnabled();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: '2Rを採点' })).toHaveFocus();
+
+    fireEvent.click(rowButton);
+    const secondDialog = within(screen.getByRole('dialog'));
+    expect(secondDialog.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(secondDialog.getByRole('button', { name: /赤コーナー.*の減点を増やす/ })).toBeDisabled();
+    const minus = secondDialog.getByRole('button', { name: /赤コーナー.*の減点を減らす/ });
+    for (let count = 0; count < 3; count += 1) fireEvent.click(minus);
+    expect(minus).toBeDisabled();
+    expect(secondDialog.getByRole('group', { name: '最終点' })).toHaveTextContent('赤 10');
+    fireEvent.click(secondDialog.getByRole('button', { name: 'キャンセル' }));
+    expect(screen.getByText('赤の合計点 7')).toBeInTheDocument();
+
+    fireEvent.click(rowButton);
+    fireEvent.click(screen.getByRole('button', { name: '採点を取り消す' }));
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+    expect(rowButton).toHaveFocus();
+  });
+
+  test('受付終了後には点数表を表示し、採点モーダルを開く操作は表示しない', async () => {
+    const { loadMatch } = mockScorecard();
+    const openPage = renderRoutes(scorecardUrl);
+    await scoreRed();
+    openPage.unmount();
+    loadMatch.mockResolvedValue({
+      data: { data: match, scorecard: { ...scorecard, serverNow: scorecard.closesAt } },
+    });
+    renderRoutes(scorecardUrl);
+
+    const table = await screen.findByRole('table', { name: 'ラウンド採点表' });
+    expect(screen.getByText('赤の合計点 10')).toBeInTheDocument();
+    expect(within(table).getByRole('rowheader', { name: '1R' })).toBeVisible();
+    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  test('認証の取得エラー時はゲストの情報があっても下書きの保存先を決めない', async () => {
+    vi.spyOn(Axios, 'get').mockImplementation(async (url) => {
+      if (url === API_PATH.USER) throw new Error('network failure');
+      return { data: { data: match, scorecard } };
+    });
+    const client = createQueryClient();
+    client.setQueryData([QUERY_KEY.GUEST], true);
+    renderRoutes(scorecardUrl, client);
+
+    expect(await screen.findByText('採点の保存先を確認できませんでした。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '1Rを採点' })).not.toBeInTheDocument();
+  });
+
+  test('再確認が終わるまでキャッシュに残った別アカウントの採点を表示しない', async () => {
+    const { get } = mockScorecard();
+    const client = createGuestClient();
+    get.mockImplementation(async (url) => {
+      if (url === API_PATH.USER)
+        return {
+          data: { data: { id: '4e099188-bf47-4a69-8245-89a31ced6031', name: '最初の利用者' } },
+        };
+      if (url === API_PATH.GUEST) return { data: false };
+      return { data: { data: match, scorecard } };
+    });
+    const oldPage = renderRoutes(scorecardUrl, client);
+    await scoreRed();
+    oldPage.unmount();
+
+    let verifyOwner: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      verifyOwner = resolve;
+    });
+    get.mockImplementation(async (url) => {
+      if (url === API_PATH.USER) {
+        await pending;
+        return {
+          data: { data: { id: '4e099188-bf47-4a69-8245-89a31ced6032', name: '次の利用者' } },
+        };
+      }
+      if (url === API_PATH.GUEST) return { data: false };
+      return { data: { data: match, scorecard } };
+    });
+    renderRoutes(scorecardUrl, client);
+
+    expect(await screen.findByText('採点の保存先を確認しています…')).toBeInTheDocument();
+    expect(screen.queryByText('赤の合計点 10')).not.toBeInTheDocument();
+    verifyOwner();
+    expect(await screen.findByRole('button', { name: '1Rを採点' })).toBeInTheDocument();
+    expect(screen.getByText('赤の合計点なし')).toBeInTheDocument();
+  });
+
+  test('ページ移動と再読み込み後に採点を復元し、取り消しも保存する', async () => {
+    mockScorecard();
+    const page = renderRoutes(detailUrl);
+    fireEvent.click(await screen.findByRole('link', { name: '試合を採点する' }));
+    await scoreRed();
+    fireEvent.click(screen.getByRole('link', { name: '試合詳細に戻る' }));
+    fireEvent.click(await screen.findByRole('link', { name: '試合を採点する' }));
+    expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+
+    page.unmount();
+    const reloaded = renderRoutes(scorecardUrl);
+    expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1Rを採点' }));
+    fireEvent.click(screen.getByRole('button', { name: '採点を取り消す' }));
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+
+    reloaded.unmount();
+    renderRoutes(scorecardUrl);
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+  });
+
+  test('ゲストと同名のアカウントを含む各ログインユーザーの下書きを分ける', async () => {
+    mockScorecard();
+    const client = createGuestClient();
+    renderRoutes(scorecardUrl, client);
+    await scoreRed();
+
+    act(() =>
+      client.setQueryData([QUERY_KEY.AUTH], {
+        id: '4e099188-bf47-4a69-8245-89a31ced6031',
+        name: '同じ表示名',
+      })
+    );
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1Rを採点' }));
+    fireEvent.click(screen.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ }));
+    fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+    expect(await screen.findByText('青の合計点 10')).toBeInTheDocument();
+
+    act(() =>
+      client.setQueryData([QUERY_KEY.AUTH], {
+        id: '4e099188-bf47-4a69-8245-89a31ced6032',
+        name: '同じ表示名',
+      })
+    );
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+    act(() =>
+      client.setQueryData([QUERY_KEY.AUTH], {
+        id: '4e099188-bf47-4a69-8245-89a31ced6031',
+        name: '同じ表示名',
+      })
+    );
+    expect(await screen.findByText('青の合計点 10')).toBeInTheDocument();
+    act(() => client.setQueryData([QUERY_KEY.AUTH], null));
+    expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+  });
+
+  test('書き込み失敗時は入力をモーダルに残し、再度確定できる', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+    fireEvent.click(await screen.findByRole('button', { name: '1Rを採点' }));
+    const winner = screen.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ });
+    const confirm = screen.getByRole('button', { name: '採点を反映' });
+    fireEvent.click(winner);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    fireEvent.click(confirm);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ブラウザに採点を保存できませんでした'
+    );
+    expect(winner).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('赤の合計点なし')).toBeInTheDocument();
+
+    fireEvent.click(confirm);
+    expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+  });
+
+  test('別タブの更新を上書きせず、読み直すと新しい採点に切り替わる', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+    await scoreRed();
+    const key = localStorage.key(0)!;
+    fireEvent.click(screen.getByRole('button', { name: '2Rを採点' }));
+    fireEvent.click(screen.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ }));
+    const cornerCounts = { knockdowns: 0, deductions: 0 };
+    const otherTabDraft = JSON.stringify({
+      rounds: { 1: { winner: 'blue', red: cornerCounts, blue: cornerCounts } },
+    });
+    localStorage.setItem(key, otherTabDraft);
+
+    // 別タブのストレージイベントがまだ届いていなくても書き込み直前の比較で保護する。
+    fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('別のタブで採点が更新されました');
+    expect(localStorage.getItem(key)).toBe(otherTabDraft);
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ブラウザから採点を読み直す' }));
+    expect(screen.getByText('青の合計点 10')).toBeInTheDocument();
+  });
+
+  test('11Rまで採点した12R戦のKOを未採点のまま保存し、再開時は点数を保持する', async () => {
+    const { loadMatch } = mockScorecard({
+      data: match,
+      scorecard: { ...scorecard, scheduledRounds: 12 },
+    });
+    seedRounds(Array.from({ length: 11 }, (_, index) => index + 1));
+    const page = renderRoutes(scorecardUrl);
+
+    const dialog = await openFinish();
+    expect(dialog.getByRole('heading', { name: '12R決着' })).toBeVisible();
+    chooseRedKO(dialog);
+    fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('自分の記録：12R 赤 KO')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '12Rを採点' })).not.toBeInTheDocument();
+    expect(screen.getByText('赤の合計点 110')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '3Rを採点' }));
+    fireEvent.click(screen.getByRole('button', { name: '採点を取り消す' }));
+    expect(await screen.findByText('赤の合計点 100')).toBeInTheDocument();
+    expect(screen.getByText('自分の記録：12R 赤 KO')).toBeVisible();
+    page.unmount();
+
+    loadMatch.mockResolvedValue({
+      data: {
+        data: { ...match, result: { result: 'blue', detail: 'ko', round: '9' } },
+        scorecard: { ...scorecard, scheduledRounds: 12 },
+      },
+    });
+    const reopened = renderRoutes(scorecardUrl);
+    expect(await screen.findByText('自分の記録：12R 赤 KO')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '公式結果' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: '採点を再開' }));
+    expect(await screen.findByRole('button', { name: '12Rを採点' })).toBeVisible();
+    expect(screen.getByText('赤の合計点 100')).toBeInTheDocument();
+    expect(screen.queryByText(/自分の記録/)).not.toBeInTheDocument();
+    reopened.unmount();
+
+    renderRoutes(scorecardUrl);
+    expect(await screen.findByText('赤の合計点 100')).toBeInTheDocument();
+    expect(screen.queryByText(/自分の記録/)).not.toBeInTheDocument();
+  });
+
+  test('採点0件の1R KOを期限後も閲覧できる', async () => {
+    const { loadMatch } = mockScorecard();
+    const page = renderRoutes(scorecardUrl);
+    const dialog = await openFinish();
+    expect(dialog.getByRole('heading', { name: '1R決着' })).toBeVisible();
+    chooseRedKO(dialog);
+    fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('自分の記録：1R 赤 KO')).toBeVisible();
+    expect(screen.queryByRole('rowheader', { name: '2R' })).not.toBeInTheDocument();
+    page.unmount();
+
+    loadMatch.mockResolvedValue({
+      data: { data: match, scorecard: { ...scorecard, serverNow: scorecard.closesAt } },
+    });
+    renderRoutes(scorecardUrl);
+    expect(await screen.findByText('自分の記録：1R 赤 KO')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '採点を再開' })).not.toBeInTheDocument();
+    expect(screen.getByText('赤の合計点なし')).toBeInTheDocument();
+  });
+
+  test('最終ラウンドを採点していても途中に抜けがあれば該当行を案内する', async () => {
+    mockScorecard();
+    seedRounds([1, 3, 5, 6, 7, 8]);
+    renderRoutes(scorecardUrl);
+    const dialog = await openFinish();
+
+    expect(dialog.getByText('2R、4Rが未採点です。')).toBeVisible();
+    expect(dialog.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: '採点表に戻る' }));
+    expect(screen.getByRole('button', { name: 'ここまでで終了' })).toHaveFocus();
+  });
+
+  test('表示対象外の採点を候補から除き、候補が確定できなくなれば保存を止める', async () => {
+    mockScorecard({ data: match, scorecard: { ...scorecard, scheduledRounds: 8 } });
+    seedRounds([1, 2, 3, 4, 5, 6, 7, 9]);
+    const client = createGuestClient();
+    renderRoutes(scorecardUrl, client);
+    const dialog = await openFinish();
+    expect(dialog.getByRole('heading', { name: '8R決着' })).toBeVisible();
+    chooseRedKO(dialog);
+    act(() =>
+      client.setQueryData([QUERY_KEY.MATCH_SINGLE, { id: match.id }], {
+        match,
+        scorecard: { ...scorecard, scheduledRounds: 6, receivedAt: performance.now() },
+      })
+    );
+    expect(await dialog.findByText(/現在の採点内容では決着を記録できません/)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: '採点表に戻る' }));
+    expect(screen.queryByRole('button', { name: 'ここまでで終了' })).not.toBeInTheDocument();
+  });
+
+  test('理由に応じて勝者なしと引き分けを扱い、保存失敗時に入力を残す', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+    const dialog = await openFinish();
+    fireEvent.click(dialog.getByRole('button', { name: '負傷判定' }));
+    fireEvent.click(dialog.getByRole('button', { name: '引き分け' }));
+    expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+    fireEvent.click(dialog.getByRole('button', { name: 'TKO' }));
+    expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: 'ノーコンテスト' }));
+    expect(dialog.getByText('勝者なし')).toBeVisible();
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    });
+    fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'ブラウザに採点を保存できませんでした'
+    );
+    expect(dialog.getByRole('button', { name: 'ノーコンテスト' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+    expect(await screen.findByText('自分の記録：1R 勝者なし ノーコンテスト')).toBeVisible();
+    expect(screen.getByRole('button', { name: '1Rを採点' })).toBeVisible();
+  });
+
+  test('決着候補が変更された場合は、新しいラウンドを確認してから保存する', () => {
+    const onSave = vi.fn();
+    const onReview = vi.fn();
+    const props = {
+      reviewedRound: 8,
+      candidateRound: 8,
+      gaps: [],
+      names: { red: match.redBoxer.name, blue: match.blueBoxer.name },
+      opener: document.createElement('button'),
+      fallbackFocus: { current: null },
+      canEdit: true,
+      canSave: true,
+      isSaving: false,
+      onClose: vi.fn(),
+      onReview,
+      onSave,
+    };
+    const modal = render(<FinishScorecardDialog {...props} />);
+    const dialog = within(screen.getByRole('dialog'));
+    chooseRedKO(dialog);
+
+    modal.rerender(<FinishScorecardDialog {...props} candidateRound={9} />);
+    expect(dialog.getByRole('heading', { name: '9R決着' })).toBeVisible();
+    expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: '9R決着を確認' }));
+    expect(onReview).toHaveBeenCalledWith(9);
+    expect(onSave).not.toHaveBeenCalled();
+
+    modal.rerender(<FinishScorecardDialog {...props} candidateRound={9} reviewedRound={9} />);
+    fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+    expect(onSave).toHaveBeenCalledWith({ round: 9, reason: 'ko', result: 'red' });
+  });
+});

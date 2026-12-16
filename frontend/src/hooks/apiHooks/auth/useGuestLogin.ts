@@ -43,6 +43,7 @@ export const useGuestLogin = () => {
   const guestLogin = () => {
     mutate(undefined, {
       onSuccess: () => {
+        void queryClient.cancelQueries({ queryKey: [QUERY_KEY.GUEST] });
         hideLoginModal();
         queryClient.removeQueries({ queryKey: [QUERY_KEY.PREDICTION] });
         queryClient.removeQueries({ queryKey: [QUERY_KEY.MATCH_PREDICTIONS] });

@@ -54,17 +54,15 @@ class MatchController extends ApiController
     }
 
     /**
-     * idで指定の試合データの取得
-     *
-     * ルートパラメータ:
-     * - match: 取得したい試合
-     *
-     * @param BoxingMatch $match
-     * @return void
+     * 指定した試合のスナップショットと採点に必要な情報を返す。
      */
-    public function show(BoxingMatch $match)
+    public function show(BoxingMatch $match): BoxingMatchResource
     {
-        // return new BoxingMatchResource($match);
+        $match = $this->matchService->withMatchDataSnapshot($match);
+
+        return (new BoxingMatchResource($match))->additional([
+            'scorecard' => $this->matchService->getScorecardSettings($match),
+        ]);
     }
 
 

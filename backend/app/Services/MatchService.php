@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use Exception;
+use App\Models\BoxingMatch;
+use Illuminate\Support\Carbon;
 use \Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -161,21 +163,43 @@ class MatchService
    */
   public function getMatchDataSnapshot($matches)
   {
+    return $matches->map($this->withMatchDataSnapshot(...));
+  }
 
-    $matchesSnapshot = $matches->map(function ($match) {
-      //? 戦績のスナップショット
-      $recordSnapshot = $this->MatchBoxerSnapshotRepository->getMatchBoxerSnapshot($match->id);
-      $match->boxerRecordSnapshot = $recordSnapshot;
+  /**
+   * 一覧取得と単一取得で共通の戦績・タイトルのスナップショットを設定する。
+   */
+  public function withMatchDataSnapshot(BoxingMatch $match): BoxingMatch
+  {
+    $match->boxerRecordSnapshot = $this->MatchBoxerSnapshotRepository->getMatchBoxerSnapshot($match->id);
+    $match->titleSnapshot = $this->BoxerTitleSnapshotRepository->getTitleSnapshot($match->id);
 
-      //? タイトルのスナップショット
-      $titleSnapshot = $this->BoxerTitleSnapshotRepository->getTitleSnapshot($match->id);
-      $match->titleSnapshot = $titleSnapshot;
+    return $match;
+  }
 
-      return $match;
-    });
+  /**
+   * 試合グレードと日本時間の試合日から採点の予定ラウンド数と受付時刻を求める。
+   */
+  public function getScorecardSettings(BoxingMatch $match): array
+  {
+    $scheduledRounds = match ($match->getGrade->grade) {
+      '4R' => 4,
+      '6R' => 6,
+      '8R' => 8,
+      '10R' => 10,
+      '12R', 'タイトルマッチ' => 12,
+      default => null,
+    };
 
+    $timezone = 'Asia/Tokyo';
+    $opensAt = Carbon::parse($match->match_date, $timezone)->startOfDay()->toImmutable();
 
-    return $matchesSnapshot;
+    return [
+      'scheduledRounds' => $scheduledRounds,
+      'opensAt' => $opensAt->toIso8601String(),
+      'closesAt' => $opensAt->addDays(8)->toIso8601String(),
+      'serverNow' => Carbon::now($timezone)->format('Y-m-d\TH:i:s.vP'),
+    ];
   }
 
   /**

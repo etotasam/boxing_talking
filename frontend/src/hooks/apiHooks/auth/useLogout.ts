@@ -31,6 +31,7 @@ export const useLogout = () => {
   const logout = () => {
     mutate(undefined, {
       onSuccess: () => {
+        void queryClient.cancelQueries({ queryKey: [QUERY_KEY.AUTH] });
         queryClient.removeQueries({ queryKey: [QUERY_KEY.PREDICTION] });
         queryClient.removeQueries({ queryKey: [QUERY_KEY.MATCH_PREDICTIONS] });
         queryClient.setQueryData([QUERY_KEY.AUTH], null);
