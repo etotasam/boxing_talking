@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ScorecardSheet } from '@/components/module/Scorecard/ScorecardSheet';
+import { ScorecardSheet, ScorecardSheetLoading } from '@/components/module/Scorecard/ScorecardSheet';
 import { ROUTE_PATH } from '@/constants/routePath';
 import { useAuth, useGuest } from '@/hooks/apiHooks/auth';
 import { useFetchMatchById } from '@/hooks/apiHooks/match';
@@ -83,7 +83,7 @@ export const MatchScorecard = () => {
         {!Number.isSafeInteger(matchId) || matchId < 1 || isNotFound ? (
           <p role="status">試合が見つかりませんでした。</p>
         ) : isLoading ? (
-          <p role="status">試合情報を読み込み中…</p>
+          <ScorecardSheetLoading />
         ) : !match ? (
           <div role="status">
             <p>試合情報を取得できませんでした。</p>
@@ -98,7 +98,7 @@ export const MatchScorecard = () => {
             canEdit={canSaveDraft && !isError && state === 'open'}
             canEditNow={() => canSaveDraft && !isError && getState() === 'open'}
           >
-            <div className="mb-3 mt-7 text-sm font-bold text-stone-300">
+            <div className="mb-3 text-sm font-bold text-stone-300">
               {checkingOwner && !storageKey && <p role="status">採点の保存先を確認しています…</p>}
               {!checkingOwner && (!storageKey || auth.isError) && (
                 <>
