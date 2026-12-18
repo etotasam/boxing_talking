@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -67,6 +67,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.restoreAllMocks();
 });
 
@@ -317,6 +318,50 @@ describe('試合の採点ページ', () => {
     verifyOwner();
     expect(await screen.findByRole('button', { name: '1Rを採点' })).toBeInTheDocument();
     expect(screen.getByText('赤の合計点なし')).toBeInTheDocument();
+  });
+
+  test('タブ復帰時の保存先の再確認中も案内を表示し、採点操作は止める', async () => {
+    const { get, loadMatch } = mockScorecard();
+    renderRoutes(scorecardUrl);
+    const roundButton = { name: '1Rを採点' };
+    const hint = 'ラウンド行を押して採点';
+    const scoringButton = await screen.findByRole('button', roundButton);
+    expect(scoringButton).toBeEnabled();
+
+    let finishSessionCheck: () => void = () => {};
+    const pendingSessionCheck = new Promise<void>((resolve) => {
+      finishSessionCheck = resolve;
+    });
+    get.mockImplementation(async (url) => {
+      if (url === API_PATH.USER) {
+        await pendingSessionCheck;
+        return { data: { data: null } };
+      }
+      if (url === API_PATH.GUEST) return { data: true };
+      return loadMatch();
+    });
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await waitFor(() => {
+      expect(scoringButton).toBeDisabled();
+    });
+    expect(scoringButton).toBeVisible();
+    expect(within(scoringButton).getByText('›')).toBeVisible();
+    expect(screen.getByText(hint)).toBeVisible();
+    fireEvent.click(scoringButton);
+    const scoringRow = screen.getByRole('row', { name: /\b1R\b/ });
+    fireEvent.click(scoringRow);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    finishSessionCheck();
+    await waitFor(() => expect(scoringButton).toBeEnabled());
+    expect(screen.getByText(hint)).toBeVisible();
+    fireEvent.click(scoringRow);
+    expect(screen.getByRole('dialog')).toBeVisible();
   });
 
   test('ページ移動と再読み込み後に採点を復元し、取り消しも保存する', async () => {

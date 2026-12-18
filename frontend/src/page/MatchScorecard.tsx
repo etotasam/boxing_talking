@@ -5,7 +5,7 @@ import { ScorecardSheet, ScorecardSheetLoading } from '@/components/module/Score
 import { ROUTE_PATH } from '@/constants/routePath';
 import { useAuth, useGuest } from '@/hooks/apiHooks/auth';
 import { useFetchMatchById } from '@/hooks/apiHooks/match';
-import { formatScorecardTime, useScorecardWindow } from '@/hooks/useScorecardWindow';
+import { useScorecardWindow } from '@/hooks/useScorecardWindow';
 
 const siteTitle = import.meta.env.VITE_APP_SITE_TITLE;
 
@@ -22,6 +22,8 @@ export const MatchScorecard = () => {
     isRefetching,
     refetch,
   } = useFetchMatchById(matchId);
+  const hasValidMatchId = Number.isSafeInteger(matchId) && matchId > 0;
+  const showMatchNotFound = !hasValidMatchId || isNotFound;
   const { state, windowTime, getState } = useScorecardWindow(scorecard);
   const auth = useAuth(true);
   const guest = useGuest(true);
@@ -40,6 +42,7 @@ export const MatchScorecard = () => {
     owner && ownerVerified ? `boxing-talking:scorecard:v1:${owner}:${matchId}` : undefined;
   const checkingOwner = auth.isFetching || (auth.data === null && guest.isFetching);
   const canSaveDraft = Boolean(storageKey) && !checkingOwner;
+  const isScoringAvailable = Boolean(storageKey) && !isError && state === 'open';
   const from = locationState?.from;
   const isFromMatchDetail = from === ROUTE_PATH.MATCH || from === ROUTE_PATH.PAST_MATCH_SINGLE;
 
@@ -47,7 +50,7 @@ export const MatchScorecard = () => {
     window.scrollTo(0, 0);
   }, [matchId]);
 
-  const retry = (
+  const retryButton = (
     <button
       type="button"
       onClick={() => void refetch()}
@@ -57,6 +60,50 @@ export const MatchScorecard = () => {
       再試行
     </button>
   );
+
+  const renderScorecardContent = () => {
+    if (showMatchNotFound) {
+      return <p role="status">試合が見つかりませんでした。</p>;
+    }
+
+    if (isLoading) {
+      return <ScorecardSheetLoading />;
+    }
+
+    if (!match) {
+      return (
+        <div role="status">
+          <p>試合情報を取得できませんでした。</p>
+          {retryButton}
+        </div>
+      );
+    }
+
+    return (
+      <ScorecardSheet
+        key={storageKey ?? match.id}
+        match={match}
+        storageKey={storageKey}
+        scheduledRounds={scorecard?.scheduledRounds}
+        isScoringAvailable={isScoringAvailable}
+        canEdit={canSaveDraft && !isError && state === 'open'}
+        canEditNow={() => canSaveDraft && !isError && getState() === 'open'}
+        pageNotices={{
+          checkingDraftOwner: checkingOwner && !storageKey,
+          draftOwnerUnavailable: !checkingOwner && (!storageKey || auth.isError),
+          windowUnavailable: isError || state === 'unavailable',
+          opensAt: state === 'upcoming' ? windowTime?.opensAt : undefined,
+          windowClosed: state === 'closed',
+          isRetryingWindow: isRefetching,
+          onRetryDraftOwner: () => {
+            void auth.refetch();
+            void guest.refetch();
+          },
+          onRetryWindow: () => void refetch(),
+        }}
+      />
+    );
+  };
 
   return (
     <div className="relative mx-auto px-2 pb-10 pt-2 text-stone-100 pc:px-0">
@@ -80,57 +127,7 @@ export const MatchScorecard = () => {
       </h1>
 
       <div className="mx-auto max-w-[808px] text-center">
-        {!Number.isSafeInteger(matchId) || matchId < 1 || isNotFound ? (
-          <p role="status">試合が見つかりませんでした。</p>
-        ) : isLoading ? (
-          <ScorecardSheetLoading />
-        ) : !match ? (
-          <div role="status">
-            <p>試合情報を取得できませんでした。</p>
-            {retry}
-          </div>
-        ) : (
-          <ScorecardSheet
-            key={storageKey ?? match.id}
-            match={match}
-            storageKey={storageKey}
-            scheduledRounds={scorecard?.scheduledRounds}
-            canEdit={canSaveDraft && !isError && state === 'open'}
-            canEditNow={() => canSaveDraft && !isError && getState() === 'open'}
-          >
-            <div className="mb-3 text-sm font-bold text-stone-300">
-              {checkingOwner && !storageKey && <p role="status">採点の保存先を確認しています…</p>}
-              {!checkingOwner && (!storageKey || auth.isError) && (
-                <>
-                  <p role="status">採点の保存先を確認できませんでした。</p>
-                  <button
-                    type="button"
-                    className="min-h-11 px-4 underline"
-                    onClick={() => {
-                      void auth.refetch();
-                      void guest.refetch();
-                    }}
-                  >
-                    保存先を再確認
-                  </button>
-                </>
-              )}
-              {isError || state === 'unavailable' ? (
-                <>
-                  <p>採点の受付時刻を確認できませんでした。</p>
-                  {retry}
-                </>
-              ) : (
-                <>
-                  {state === 'upcoming' && windowTime && (
-                    <p>{formatScorecardTime(windowTime.opensAt)}から採点できます（日本時間）</p>
-                  )}
-                  {state === 'closed' && <p>採点の受付は終了しました。</p>}
-                </>
-              )}
-            </div>
-          </ScorecardSheet>
-        )}
+        {renderScorecardContent()}
       </div>
     </div>
   );
