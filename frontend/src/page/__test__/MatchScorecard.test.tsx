@@ -12,6 +12,7 @@ import { ROUTE_PATH } from '@/constants/routePath';
 import { QUERY_KEY } from '@/constants/queryKeys';
 import { match } from '@/hooks/apiHooks/match/__test__/testUtils';
 import { createQueryClient } from '@/queryClient';
+import type { RoundScore } from '@/components/module/Scorecard/roundScore';
 import type { ScorecardSettings } from '@/types/match';
 import { MatchScorecard } from '../MatchScorecard';
 
@@ -325,20 +326,143 @@ describe('試合の採点ページ', () => {
     expect(await screen.findByText('赤の合計点 8')).toBeInTheDocument();
   });
 
-  test('候補外の手動点を含む下書きは読み込みエラーを表示し上書きしない', async () => {
-    mockScorecard();
-    const key = `boxing-talking:scorecard:v1:guest:${match.id}`;
+  describe('12ラウンドの合計点', () => {
     const counts = { knockdowns: 0, deductions: 0 };
-    const raw = JSON.stringify({
-      rounds: { 1: { winner: 'red', red: counts, blue: counts, manualLoserScore: 6 } },
+    const red: RoundScore = { winner: 'red', red: counts, blue: counts };
+    const blue: RoundScore = { ...red, winner: 'blue' };
+
+    const openScorecard = (rounds: RoundScore[]) => {
+      mockScorecard({ data: match, scorecard: { ...scorecard, scheduledRounds: 12 } });
+      localStorage.setItem(
+        `boxing-talking:scorecard:v1:guest:${match.id}`,
+        JSON.stringify({ rounds: Object.fromEntries(rounds.map((score, i) => [i + 1, score])) })
+      );
+      return renderRoutes(scorecardUrl);
+    };
+
+    const alternating = Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? red : blue));
+    const expectTotals = async (operation: string, red: number, blue: number, complete = true) => {
+      await waitFor(() => {
+        const actual = [
+          screen.queryByText(/^赤の合計点/)?.textContent ?? '赤の合計点なし',
+          screen.queryByText(/^青の合計点/)?.textContent ?? '青の合計点なし',
+          screen.queryByText('採点完了') ? '完了' : '未完了',
+        ];
+        const expected = [`赤の合計点 ${red}`, `青の合計点 ${blue}`, complete ? '完了' : '未完了'];
+        expect(
+          actual,
+          `12R戦・${operation}\n期待値：${expected.join('、')}\n実際の値：${actual.join('、')}`
+        ).toEqual(expected);
+      });
+    };
+
+    test('赤青交互の114対114から3Rだけを10対8に修正し、再読み込み後も維持する', async () => {
+      const page = openScorecard(alternating);
+      await expectTotals('全ラウンド採点済み', 114, 114);
+      fireEvent.click(screen.getByRole('button', { name: '3Rを採点' }));
+      fireEvent.click(screen.getByRole('button', { name: '変更' }));
+      fireEvent.click(screen.getByRole('button', { name: '赤10点、青8点' }));
+      fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+      await expectTotals('3Rを10対8に修正', 114, 113);
+      page.unmount();
+      renderRoutes(scorecardUrl);
+      await expectTotals('3R修正後の再読み込み', 114, 113);
     });
-    localStorage.setItem(key, raw);
-    renderRoutes(scorecardUrl);
-    expect(
-      await screen.findByText('ブラウザに保存された採点を読み込めませんでした。')
-    ).toBeVisible();
-    expect(screen.queryByRole('button', { name: '1Rを採点' })).not.toBeInTheDocument();
-    expect(localStorage.getItem(key)).toBe(raw);
+
+    test('4Rを取り消すと完了が解除され、再採点で合計点と完了が戻る', async () => {
+      openScorecard(
+        alternating.map((score, i) => (i === 2 ? { ...score, manualLoserScore: 8 } : score))
+      );
+      await expectTotals('3Rのみ10対8で採点済み', 114, 113);
+      fireEvent.click(screen.getByRole('button', { name: '4Rを採点' }));
+      fireEvent.click(screen.getByRole('button', { name: '採点を取り消す' }));
+      await expectTotals('4Rの9対10を取り消し', 105, 103, false);
+      fireEvent.click(screen.getByRole('button', { name: '4Rを採点' }));
+      fireEvent.click(screen.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ }));
+      fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+      await expectTotals('4Rを9対10で再採点', 114, 113);
+    });
+
+    test('ダウン・手動変更・反則減点が混在する試合では最終点を合計する', async () => {
+      openScorecard([
+        ...alternating.slice(0, 8), // 76対76
+        {
+          ...red,
+          red: { ...counts, deductions: 1 },
+          blue: { ...counts, knockdowns: 1 },
+          manualLoserScore: 9,
+        }, // 9対9
+        { ...blue, red: { ...counts, knockdowns: 2 }, blue: { ...counts, deductions: 1 } }, // 7対9
+        { ...red, red: { knockdowns: 3, deductions: 3 }, blue: { knockdowns: 3, deductions: 3 } }, // 7対6
+        { ...blue, red: { ...counts, deductions: 1 }, manualLoserScore: 8 }, // 7対10
+      ]);
+      await expectTotals('9〜12Rの最終点（9対9、7対9、7対6、7対10）を加算', 106, 110);
+    });
+  });
+
+  describe('不正な下書きの保護', () => {
+    const counts = { knockdowns: 0, deductions: 0 };
+    const valid = { winner: 'red', red: counts, blue: counts };
+    const saved = (score: unknown) => JSON.stringify({ rounds: { 1: valid, 2: score } });
+
+    const expectRejected = async (raw: string, condition: string) => {
+      const key = `boxing-talking:scorecard:v1:guest:${match.id}`;
+      localStorage.setItem(key, raw);
+      const page = renderRoutes(scorecardUrl);
+      const context = `下書きの読み込み：${condition}`;
+      await waitFor(() => {
+        const actual = screen.queryByRole('alert')?.textContent;
+        expect(
+          actual,
+          `${context}\n期待値：読み込みエラー\n実際の表示：${actual ?? '警告なし'}`
+        ).toBe('ブラウザに保存された採点を読み込めませんでした。');
+      });
+      expect(
+        screen.queryByRole('button', { name: '1Rを採点' }),
+        `${context}で採点操作が可能になっています`
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('赤の合計点 10'),
+        `${context}で一部だけが集計されています`
+      ).not.toBeInTheDocument();
+      expect(localStorage.getItem(key), `${context}で元の下書きが変更されています`).toBe(raw);
+      page.unmount();
+    };
+
+    test('赤青それぞれのダウンと反則減点は0〜3の整数だけを受け付ける', async () => {
+      mockScorecard();
+      for (const side of ['red', 'blue'] as const) {
+        for (const field of ['knockdowns', 'deductions'] as const) {
+          for (const value of [-1, 4, 1.5, '1', null]) {
+            const label = `${side === 'red' ? '赤' : '青'}の${
+              field === 'knockdowns' ? 'ダウン' : '反則減点'
+            }`;
+            await expectRejected(
+              saved({ ...valid, [side]: { ...counts, [field]: value } }),
+              `2Rの${label}が${JSON.stringify(value)}`
+            );
+          }
+        }
+      }
+    });
+
+    test('候補外・小数・文字列・nullの手動点から採点を復元しない', async () => {
+      mockScorecard();
+      for (const manualLoserScore of [5, 6, 7.5, 10, '8', null]) {
+        await expectRejected(
+          saved({ ...valid, manualLoserScore }),
+          `2Rのダウンなしで手動点が${JSON.stringify(manualLoserScore)}`
+        );
+      }
+    });
+
+    test('勝者が不正な下書きと壊れたJSONを上書きしない', async () => {
+      mockScorecard();
+      for (const winner of ['green', '', null]) {
+        await expectRejected(saved({ ...valid, winner }), `2Rの勝者が${JSON.stringify(winner)}`);
+      }
+      await expectRejected('{"rounds":', 'JSONが途中で切れている');
+    });
   });
 
   test('上限は項目ごとに適用し、編集のキャンセル・Escape・採点の取り消しができる', async () => {
