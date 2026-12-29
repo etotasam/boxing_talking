@@ -1,12 +1,10 @@
 name = "planner"
 description = "設計と実装方針の決定"
 
-model = "gpt-6.3-astra"
-model_reasoning_effort = "high"
-sandbox_mode = "read-only"
-
 developer_instructions = """
 .agents/skills/planner/SKILL.md を必ず読むこと。
+
+変更は AGENTS.md で許可された計画文書と計画一覧の範囲に限る。実装コードは変更しない。
 
 実装前に必ず複数案を出す：
 

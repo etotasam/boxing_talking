@@ -1,6 +1,11 @@
   approval_policy = "on-request"
+  sandbox_mode = "workspace-write"
 
   [shell_environment_policy]
   inherit = "core"
   ignore_default_excludes = false
   exclude = ["*_KEY", "*_SECRET", "*_TOKEN", "*_PASSWORD", "DATABASE_*"]
+
+  [agents]
+  enabled = true
+  max_concurrent_threads_per_session = 3

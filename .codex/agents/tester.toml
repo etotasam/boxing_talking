@@ -3,7 +3,6 @@ description = "テスト設計・作成"
 
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
-sandbox_mode = "workspace-write"
 
 developer_instructions = """
 .agents/skills/tester/SKILL.md を必ず読むこと。
