@@ -205,11 +205,140 @@ describe('試合の採点ページ', () => {
     expect(await screen.findByText('赤の合計点 8')).toBeInTheDocument();
     expect(screen.getByText('青の合計点 10')).toBeInTheDocument();
     expect(rowButton).toHaveFocus();
+    const [redCell, blueCell] = within(rowButton.closest('tr')!).getAllByRole('cell');
+    expect(within(redCell).getByText('8')).toBeVisible();
+    expect(within(redCell).getByText('ダウン1')).toBeVisible();
+    expect(within(redCell).getByText('減点1')).toBeVisible();
+    expect(within(blueCell).getByText('10')).toBeVisible();
+    expect(within(blueCell).getByText('ダウン1')).toBeVisible();
+    expect(within(blueCell).queryByText(/減点/)).not.toBeInTheDocument();
+  });
+
+  test('基本点を手動変更し、減点・合計・再読み込みに反映して自動に戻せる', async () => {
+    mockScorecard();
+    const page = renderRoutes(scorecardUrl);
+    fireEvent.click(await screen.findByRole('button', { name: '1Rを採点' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const change = dialog.getByRole('button', { name: '変更' });
+    const mode = dialog.getByRole('status', { name: '基本点の計算方法' });
+    expect(change).toBeDisabled();
+    expect(mode).toBeEmptyDOMElement();
+    fireEvent.click(dialog.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ }));
+    expect(mode).toHaveTextContent('自動計算');
+    fireEvent.click(change);
+    expect(dialog.getByRole('button', { name: '赤9点、青10点（自動計算）' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     expect(
-      within(rowButton.closest('tr')!)
-        .getAllByRole('cell')
-        .map((cell) => cell.textContent)
-    ).toEqual(['8', '10']);
+      within(dialog.getByRole('group', { name: '基本点の候補' })).getAllByRole('button')
+    ).toHaveLength(2);
+    fireEvent.click(dialog.getByRole('button', { name: '赤8点、青10点' }));
+    expect(change).toHaveFocus();
+    expect(mode).toHaveTextContent('手動変更');
+    fireEvent.click(dialog.getByRole('button', { name: /赤コーナー.*の減点を増やす/ }));
+    expect(dialog.getByRole('group', { name: '基本点' })).toHaveTextContent('赤 8');
+    expect(dialog.getByRole('group', { name: '最終点' })).toHaveTextContent('赤 7');
+    fireEvent.click(dialog.getByRole('button', { name: '採点を反映' }));
+    expect(await screen.findByText('赤の合計点 7')).toBeInTheDocument();
+    page.unmount();
+
+    renderRoutes(scorecardUrl);
+    expect(await screen.findByText('赤の合計点 7')).toBeInTheDocument();
+    const table = within(screen.getByRole('table', { name: 'ラウンド採点表' }));
+    expect(table.getByText('減点1')).toBeVisible();
+    expect(table.queryByText(/ダウン|減点0|手動変更|自動計算/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1Rを採点' }));
+    expect(screen.getByText('手動変更')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '自動に戻す' }));
+    expect(screen.getByRole('status', { name: '基本点の計算方法' })).toHaveTextContent('自動計算');
+    expect(screen.getByRole('group', { name: '基本点' })).toHaveTextContent('赤 9');
+    expect(screen.getByRole('group', { name: '最終点' })).toHaveTextContent('赤 8');
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    expect(screen.getByText('赤の合計点 7')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1Rを採点' }));
+    fireEvent.click(screen.getByRole('button', { name: '採点を取り消す' }));
+    expect(await screen.findByText('赤の合計点なし')).toBeInTheDocument();
+    expect(table.queryByText(/減点/)).not.toBeInTheDocument();
+  });
+
+  test('ダウンと勝者の変更に合わせて基本点と選択可否を更新する', async () => {
+    mockScorecard();
+    renderRoutes(scorecardUrl);
+    fireEvent.click(await screen.findByRole('button', { name: '1Rを採点' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const red = dialog.getByRole('button', { name: /赤コーナー.*を勝者に選ぶ/ });
+    const blue = dialog.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ });
+    const blueDown = dialog.getByRole('button', { name: /青コーナー.*のダウンを増やす/ });
+    const change = dialog.getByRole('button', { name: '変更' });
+    const basic = dialog.getByRole('group', { name: '基本点' });
+    fireEvent.click(red);
+    fireEvent.click(change);
+    fireEvent.click(dialog.getByRole('button', { name: '赤10点、青8点' }));
+    fireEvent.click(red);
+    expect(dialog.getByText('手動変更')).toBeVisible();
+    fireEvent.click(blue);
+    expect(basic).toHaveTextContent('赤 9');
+    expect(dialog.queryByText('手動変更')).not.toBeInTheDocument();
+    fireEvent.click(blueDown);
+    expect(blue).toBeDisabled();
+    expect(red).toHaveAttribute('aria-pressed', 'false');
+    expect(basic).toHaveTextContent('青 0');
+    expect(dialog.getByRole('button', { name: '採点を反映' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: /青コーナー.*のダウンを減らす/ }));
+    expect(blue).toBeEnabled();
+    expect(blue).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(red);
+    fireEvent.click(blueDown);
+    fireEvent.click(change);
+    fireEvent.click(dialog.getByRole('button', { name: '赤10点、青9点' }));
+    fireEvent.click(blueDown);
+    expect(basic).toHaveTextContent('青 7');
+    expect(dialog.getByRole('status', { name: '基本点の計算方法' })).toHaveTextContent('自動計算');
+    expect(dialog.queryByText('手動変更')).not.toBeInTheDocument();
+  });
+
+  test('ダウンが多い勝者を含む旧下書きは閲覧でき、修正時には再選択を求める', async () => {
+    mockScorecard();
+    const key = `boxing-talking:scorecard:v1:guest:${match.id}`;
+    const old = JSON.stringify({
+      rounds: {
+        1: {
+          winner: 'red',
+          red: { knockdowns: 1, deductions: 0 },
+          blue: { knockdowns: 0, deductions: 0 },
+        },
+      },
+    });
+    localStorage.setItem(key, old);
+    renderRoutes(scorecardUrl);
+    expect(await screen.findByText('赤の合計点 10')).toBeInTheDocument();
+    const opener = screen.getByRole('button', { name: '1Rを採点' });
+    fireEvent.click(opener);
+    expect(screen.getByText('ダウンが少ない選手を選んでください。')).toBeVisible();
+    expect(screen.getByRole('button', { name: '採点を反映' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
+    expect(localStorage.getItem(key)).toBe(old);
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole('button', { name: /青コーナー.*を勝者に選ぶ/ }));
+    fireEvent.click(screen.getByRole('button', { name: '採点を反映' }));
+    expect(await screen.findByText('赤の合計点 8')).toBeInTheDocument();
+  });
+
+  test('候補外の手動点を含む下書きは読み込みエラーを表示し上書きしない', async () => {
+    mockScorecard();
+    const key = `boxing-talking:scorecard:v1:guest:${match.id}`;
+    const counts = { knockdowns: 0, deductions: 0 };
+    const raw = JSON.stringify({
+      rounds: { 1: { winner: 'red', red: counts, blue: counts, manualLoserScore: 6 } },
+    });
+    localStorage.setItem(key, raw);
+    renderRoutes(scorecardUrl);
+    expect(
+      await screen.findByText('ブラウザに保存された採点を読み込めませんでした。')
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: '1Rを採点' })).not.toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(raw);
   });
 
   test('上限は項目ごとに適用し、編集のキャンセル・Escape・採点の取り消しができる', async () => {

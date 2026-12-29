@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { MAX_ROUND_COUNT } from './roundScore';
+import { isValidRoundScore, MAX_ROUND_COUNT } from './roundScore';
 import type { CornerCounts, RoundScore } from './roundScore';
 import { isFinishReason, isFinishResult } from './scorecardFinish';
 import type { FinishRecord, RoundScores } from './scorecardFinish';
@@ -56,6 +56,8 @@ const readDraft = (key: string | undefined): Snapshot | undefined => {
       ) {
         return undefined;
       }
+      // 手動値のない旧採点は、新しい勝者制限に合わなくても閲覧できる。
+      if (score.manualLoserScore !== undefined && !isValidRoundScore(score)) return undefined;
       rounds[Number(round)] = score;
     }
 

@@ -6,8 +6,8 @@ import { formatScorecardTime } from '@/hooks/useScorecardWindow';
 import type { MatchDataType } from '@/types';
 import { FinishScorecardDialog } from './FinishScorecardDialog';
 import { RoundScoreDialog } from './RoundScoreDialog';
-import { calculateRoundPoints } from './roundScore';
-import type { Corner, Points } from './roundScore';
+import { calculateRoundPoints, isValidRoundScore } from './roundScore';
+import type { Corner, CornerCounts, Points, RoundScore } from './roundScore';
 import {
   finishReasons,
   finishResultLabels,
@@ -67,7 +67,7 @@ export const ScorecardSheetLoading = () => (
         <div className={tableStatusClass} />
         <div className="divide-y divide-stone-600 border-y border-stone-600 bg-[#202021]">
           {[1, 2, 3, 4].map((row) => (
-            <div key={row} className="flex h-14 items-center justify-center">
+            <div key={row} className="flex h-16 items-center justify-center">
               <div className="h-4 w-12 rounded bg-stone-700" />
             </div>
           ))}
@@ -94,7 +94,10 @@ export const ScorecardSheet = ({
       if (!canEditNow()) return false;
       if (change.type === 'resume') return Boolean(current.finish);
       if (change.type === 'round') {
-        return canScoreRound(change.round, roundCount, current.finish);
+        return (
+          canScoreRound(change.round, roundCount, current.finish) &&
+          (!change.score || isValidRoundScore(change.score))
+        );
       }
 
       const { round, gaps } = getFinishCandidate(current.rounds, roundCount);
@@ -124,6 +127,7 @@ export const ScorecardSheet = ({
       const isScoringRound = canScoreRound(round, roundCount, finish);
       return {
         round,
+        score,
         points: score ? calculateRoundPoints(score).final : undefined,
         showRoundScoringButton: canShowRoundScoringButtons && isScoringRound,
         canOpenRound: canOpenEditor && isScoringRound,
@@ -444,6 +448,7 @@ const ScorecardRoundTable = ({
 }: {
   rounds: {
     round: number;
+    score?: RoundScore;
     points?: Points;
     showRoundScoringButton: boolean;
     canOpenRound: boolean;
@@ -455,16 +460,16 @@ const ScorecardRoundTable = ({
 }) => (
   <table className="w-full table-fixed border-collapse" aria-label="ラウンド採点表">
     <colgroup>
-      <col className="w-1/4" />
-      <col />
-      <col className="w-1/4" />
+      <col className="w-[35%]" />
+      <col className="w-[30%]" />
+      <col className="w-[35%]" />
     </colgroup>
     <tbody className="border-y border-stone-600 bg-[#202021]">
-      {rounds.map(({ round, points, showRoundScoringButton, canOpenRound }) => (
+      {rounds.map(({ round, score, points, showRoundScoringButton, canOpenRound }) => (
         <tr
           key={round}
           className={clsx(
-            'relative h-14 border-b border-stone-600',
+            'relative h-16 border-b border-stone-600',
             canOpenRound && 'cursor-pointer hover:bg-stone-800',
           )}
           onClick={
@@ -476,13 +481,13 @@ const ScorecardRoundTable = ({
               : undefined
           }
         >
-          <td
+          <RoundScoreCell
             id={`${scorecardId}-${round}-red`}
-            aria-labelledby={`${nameIds.red} ${scorecardId}-${round}-red`}
-            className={clsx('text-2xl font-bold', scoreColor(points, 'red'))}
-          >
-            {points?.red ?? '-'}
-          </td>
+            nameId={nameIds.red}
+            corner="red"
+            points={points}
+            counts={score?.red}
+          />
           <th scope="row" className="font-bold">
             <div className="flex h-14 items-center justify-center">
               {showRoundScoringButton ? (
@@ -493,7 +498,10 @@ const ScorecardRoundTable = ({
                   className="h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-yellow-400"
                 >
                   {round}R
-                  <span aria-hidden="true" className="absolute right-2 text-stone-400">
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-2 top-1/2 -translate-y-full leading-4 text-stone-400"
+                  >
                     ›
                   </span>
                 </button>
@@ -502,17 +510,37 @@ const ScorecardRoundTable = ({
               )}
             </div>
           </th>
-          <td
+          <RoundScoreCell
             id={`${scorecardId}-${round}-blue`}
-            aria-labelledby={`${nameIds.blue} ${scorecardId}-${round}-blue`}
-            className={clsx('text-2xl font-bold', scoreColor(points, 'blue'))}
-          >
-            {points?.blue ?? '-'}
-          </td>
+            nameId={nameIds.blue}
+            corner="blue"
+            points={points}
+            counts={score?.blue}
+          />
         </tr>
       ))}
     </tbody>
   </table>
+);
+
+type RoundScoreCellProps = {
+  id: string;
+  nameId: string;
+  corner: Corner;
+  points?: Points;
+  counts?: CornerCounts;
+};
+
+const RoundScoreCell = ({ id, nameId, corner, points, counts }: RoundScoreCellProps) => (
+  <td id={id} aria-labelledby={`${nameId} ${id}`}>
+    <div className={clsx('text-2xl font-bold', scoreColor(points, corner))}>
+      {points?.[corner] ?? '-'}
+    </div>
+    <div className="flex h-4 justify-center gap-1.5 whitespace-nowrap text-xs font-medium text-stone-300">
+      {counts && counts.knockdowns > 0 && <span>ダウン{counts.knockdowns}</span>}
+      {counts && counts.deductions > 0 && <span>減点{counts.deductions}</span>}
+    </div>
+  </td>
 );
 
 const ScorecardHeader = ({

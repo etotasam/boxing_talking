@@ -3,7 +3,7 @@
 ## 現在の計画・保留事項
 
 - [試合の採点ページ](2026-12-01-match-scorecard.md)
-  - 単一試合API、採点画面への導線、ラウンド採点・途中決着とブラウザ下書きの保存・復元を実装済み。次はログインユーザーが完了した採点を提出できるようにし、提出版をDBに保存する。
+  - 単一試合API、採点画面への導線、ラウンド採点（基本点の手動変更・勝者制限・ダウンと減点の表示を含む）、途中決着、ブラウザ下書きの保存・復元を実装済み。次はログインユーザーが完了した採点を提出できるようにし、提出版をDBに保存する。
 
 - [依存・実行環境更新](2026-10-22-dependency-runtime-update.md)
   - 進捗：P0〜P5完了。P4の開発依存の監査指摘2件は未対応。P6は承認範囲の検証・レビュー・後片付け完了。
@@ -14,5 +14,5 @@
 
 - [Laravel / PHP](archive/laravel-php/)：段階的アップグレード・検証・統合の記録。
 - [依存・実行環境更新](archive/dependency-runtime/)：依存パッケージ・Node・MySQL更新と統合の記録。
-- [画面改善・Query移行](archive/frontend-features/)：予想受付バッジ・ユーザーメニュー・TanStack Query移行の記録。
+- [画面改善・Query移行](archive/frontend-features/)：採点方法の変更・予想受付バッジ・ユーザーメニュー・TanStack Query移行の記録。
 - [文書整理](archive/documentation/)：Plan Documentの配置・参照整理の記録。
