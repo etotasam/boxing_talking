@@ -37,6 +37,13 @@ export type MatchDataType = {
   result: MatchResultType | null;
 };
 
+export type ScorecardSettings = {
+  scheduledRounds: number | null;
+  opensAt: string;
+  closesAt: string;
+  serverNow: string;
+};
+
 export type MatchFormDataType = {
   matchDate: string;
   grade: GradeType | undefined;

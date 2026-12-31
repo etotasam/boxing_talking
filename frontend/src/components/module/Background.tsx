@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useLocation } from 'react-router-dom';
+import { matchPath, useLocation } from 'react-router-dom';
 import { ROUTE_PATH } from '@/constants/routePath';
 import boxingMatch from '@/assets/images/etc/boxing_match.jpg';
 import ManOnTheRing from '@/assets/images/etc/man_on_the_ring.jpg';
@@ -9,6 +9,7 @@ import Grove from '@/assets/images/etc/black_grove.jpg';
 export const Background = () => {
   const { pathname } = useLocation();
   const getBackgroundImage = () => {
+    if (matchPath(ROUTE_PATH.MATCH_SCORECARD, pathname)) return Grove;
     switch (pathname) {
       case ROUTE_PATH.HOME:
         return boxingMatch;

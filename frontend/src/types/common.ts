@@ -1,6 +1,7 @@
 import { COUNTRY } from "@/constants/country";
 
 export type UserType = {
+  id?: string;
   name: string | undefined;
 };
 

@@ -27,7 +27,8 @@ class BoxingMatchResource extends JsonResource
     public function toArray($request)
     {
 
-        $this->match->load(['redBoxer', 'blueBoxer', 'result', 'getWeight', 'getGrade']);
+        $this->match->load(['redBoxer', 'blueBoxer', 'result', 'getWeight']);
+        $this->match->loadMissing('getGrade');
 
 
         $resultResource = $this->result

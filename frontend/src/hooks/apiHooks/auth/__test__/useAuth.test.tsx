@@ -65,7 +65,7 @@ describe('useAuth', () => {
 
     await waitFor(() => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
-      expect(mocks.get).toHaveBeenCalledWith(API_PATH.USER);
+      expect(mocks.get).toHaveBeenCalledWith(API_PATH.USER, { signal: expect.any(AbortSignal) });
       expect(result.current.data).toEqual(authUser);
       expect(result.current.isError).toBe(false);
       expect(queryClient.getQueryData([QUERY_KEY.AUTH])).toEqual(authUser);
@@ -84,7 +84,7 @@ describe('useAuth', () => {
 
     await waitFor(() => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
-      expect(mocks.get).toHaveBeenCalledWith(API_PATH.USER);
+      expect(mocks.get).toHaveBeenCalledWith(API_PATH.USER, { signal: expect.any(AbortSignal) });
       expect(result.current.data).toBeNull();
       expect(result.current.isError).toBe(false);
       expect(queryClient.getQueryData([QUERY_KEY.AUTH])).toBeNull();

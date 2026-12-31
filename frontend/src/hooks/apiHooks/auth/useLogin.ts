@@ -49,6 +49,7 @@ export const useLogin = () => {
       { ...props },
       {
         onSuccess: (userData) => {
+          void queryClient.cancelQueries({ queryKey: [QUERY_KEY.AUTH] });
           queryClient.removeQueries({ queryKey: [QUERY_KEY.PREDICTION] });
           queryClient.removeQueries({ queryKey: [QUERY_KEY.MATCH_PREDICTIONS] });
           refetchMatchPrediction();

@@ -2,8 +2,7 @@ name = "explorer"
 description = "コードベースの調査と影響範囲の特定"
 
 model = "gpt-6-luna"
-model_reasoning_effort = "medium"
-sandbox_mode = "read-only"
+model_reasoning_effort = "high"
 
 developer_instructions = """
 .agents/skills/explorer/SKILL.md を必ず読むこと。

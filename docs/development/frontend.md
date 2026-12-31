@@ -30,8 +30,19 @@
 ## コンポーネントの分割
 
 - ページ内で独立した機能や表示セクションは、責務が名前で伝わるコンポーネントに切り出す。そのファイル内でのみ使う場合は、同じファイルに定義する。
+- 親の JSX から、画面を構成する主要なセクションと表示順が分かるようにする。
 - 単純なラッパーや短い JSX は、切り出すことで親コンポーネントの見通しが良くなる場合に限って分割する。
 - 複数のファイルから利用する場合や、変更する理由が親コンポーネントと異なる場合は、別ファイルへの分離を検討する。
+
+```tsx
+<>
+  <ScorecardHeader {...headerProps} />
+  <UserScoringResult {...resultProps} />
+  <ScorecardNotices {...noticeProps} />
+  <ScorecardRoundTable {...roundTableProps} />
+  <ScorecardActions {...actionProps} />
+</>
+```
 
 ## PC/SP判定
 

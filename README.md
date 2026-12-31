@@ -28,3 +28,11 @@ frontend の静的ファイルは S3
 
 backend は EC2
 EC2 から github のコードを clone, pull でデプロイ
+
+### Codex のサブエージェント
+
+[プロジェクト設定](.codex/config.toml) では、親を除く同時起動の上限を3に設定しています。
+[役割別の設定](.codex/agents/) で、Worker は Sol（medium）、Explorer と Tester は Luna（high）を指定しています。
+Planner と Reviewer は親のモデルと推論強度を引き継ぐため、起動時にどちらも指定しません。
+個人設定などの `[agents]` に `default_subagent_model` や `default_subagent_reasoning_effort` がある場合は、親からの継承よりそちらが優先されます。
+実行権限は親セッションで管理します。各役割の変更範囲は作業上の指示であり、個別のサンドボックスによる制限はありません。
