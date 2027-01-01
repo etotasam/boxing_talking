@@ -39,12 +39,14 @@ class BoxingMatch extends Model
 
     protected $hidden = [
         'scorecards',
+        'scorecard_started',
         'created_at',
         'updated_at',
     ];
 
     protected $casts = [
         'created_at' => 'datetime',
+        'scorecard_started' => 'boolean',
     ];
 
     public function scorecards(): HasMany

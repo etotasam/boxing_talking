@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Exception;
 use App\Models\BoxingMatch;
+use App\Models\Grade;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Carbon;
 use \Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -182,7 +184,20 @@ class MatchService
    */
   public function getScorecardSettings(BoxingMatch $match): array
   {
-    $scheduledRounds = match ($match->getGrade->grade) {
+    $timezone = 'Asia/Tokyo';
+    $opensAt = Carbon::parse($match->match_date, $timezone)->startOfDay()->toImmutable();
+
+    return [
+      'scheduledRounds' => $this->scheduledRounds($match->getGrade?->grade),
+      'opensAt' => $opensAt->toIso8601String(),
+      'closesAt' => $opensAt->addDays(8)->toIso8601String(),
+      'serverNow' => Carbon::now($timezone)->format('Y-m-d\TH:i:s.vP'),
+    ];
+  }
+
+  private function scheduledRounds(?string $grade): ?int
+  {
+    return match ($grade) {
       '4R' => 4,
       '6R' => 6,
       '8R' => 8,
@@ -190,69 +205,68 @@ class MatchService
       '12R', 'タイトルマッチ' => 12,
       default => null,
     };
-
-    $timezone = 'Asia/Tokyo';
-    $opensAt = Carbon::parse($match->match_date, $timezone)->startOfDay()->toImmutable();
-
-    return [
-      'scheduledRounds' => $scheduledRounds,
-      'opensAt' => $opensAt->toIso8601String(),
-      'closesAt' => $opensAt->addDays(8)->toIso8601String(),
-      'serverNow' => Carbon::now($timezone)->format('Y-m-d\TH:i:s.vP'),
-    ];
   }
 
-  /**
-   * 試合データの更新
-   *
-   * @param array $updateMatchData 更新データだけが連想配列で送られる 例)['name' => '変更名', 'titles' => ['WBA', 'WBC']]
-   *
-   * @return void
-   */
-  public function updateMatch(int $matchId, array $updateMatchData)
+  /** 採点提出と同じ試合行をロックし、試合情報とタイトルを一括で更新する。 */
+  public function updateMatch(int $matchId, array $updateMatchData): void
   {
-    DB::beginTransaction();
-    try {
-      if (array_key_exists('titles', $updateMatchData)) {
-        $this->titleMatchService->updateTitleMatchExecute($matchId, $updateMatchData['titles']);
-        unset($updateMatchData['titles']);
+    DB::transaction(function () use ($matchId, $updateMatchData) {
+      $match = BoxingMatch::query()->lockForUpdate()->findOrFail($matchId);
+      $titles = $updateMatchData['titles'] ?? null;
+      unset($updateMatchData['titles']);
+
+      $this->applyMatchChanges($match, $updateMatchData);
+      if ($match->isDirty()) {
+        $match->save();
       }
-
-      $formattedUpdateData = $this->formatMatchDataForUpdate($updateMatchData);
-
-      if (!empty($formattedUpdateData)) {
-        $this->matchRepository->updateMatch($matchId, $formattedUpdateData);
+      if ($titles !== null) {
+        $this->titleMatchService->updateTitleMatchExecute($matchId, $titles);
       }
-    } catch (QueryException $e) {
-      DB::rollBack();
-      \Log::error("database error with update match :" .  $e->getMessage());
-      throw new Exception("Unexpected error on database :" .  $e->getMessage());
-    } catch (Exception $e) {
-      throw new Exception("Failed update match");
-    }
-
-    DB::commit();
+    });
   }
 
-  /**
-   * @param array $matchData only MatchData for update
-   * @return array formatted update data
-   */
-  private function formatMatchDataForUpdate(array $matchData): array
+  /** 変更前後のどちらかで受付が始まる場合、選手と予定数の変更を禁止する。 */
+  private function applyMatchChanges(BoxingMatch $match, array $data): void
   {
-    if (array_key_exists('grade', $matchData)) {
-      $gradeId = $this->gradeRepository->getGradeId($matchData["grade"]);
-      unset($matchData["grade"]);
-      $matchData["grade_id"] = $gradeId;
+    if (isset($data['match_date'])) {
+      $data['match_date'] = Carbon::parse($data['match_date'], 'Asia/Tokyo')->toDateString();
+    }
+    if (isset($data['weight'])) {
+      $data['weight_id'] = $this->weightRepository->getWeightId($data['weight']);
+      unset($data['weight']);
+    }
+    if (isset($data['grade'])) {
+      $grade = Grade::query()->where('grade', $data['grade'])->first();
+      if (!$grade) {
+        throw ValidationException::withMessages(['grade' => '試合グレードが見つかりません。']);
+      }
+      $data['grade_id'] = $grade->id;
+      unset($data['grade']);
     }
 
-    if (array_key_exists('weight', $matchData)) {
-      $weightId = $this->weightRepository->getWeightId($matchData["weight"]);
-      unset($matchData["weight"]);
-      $matchData["weight_id"] = $weightId;
+    $today = Carbon::today('Asia/Tokyo')->toDateString();
+    $started = $match->scorecard_started || $match->match_date <= $today;
+    $match->fill($data);
+    if (!$started && $match->match_date > $today) {
+      return;
     }
 
-    return $matchData;
+    foreach (['red_boxer_id', 'blue_boxer_id'] as $field) {
+      if ($match->isDirty($field)) {
+        throw ValidationException::withMessages([$field => '採点受付開始後は出場選手とコーナーを変更できません。']);
+      }
+    }
+    if ($match->isDirty('grade_id')) {
+      $previous = Grade::find($match->getOriginal('grade_id'));
+      if ($this->scheduledRounds($previous?->grade) !== $this->scheduledRounds($match->getGrade?->grade)) {
+        throw ValidationException::withMessages(['grade' => '採点受付開始後は予定ラウンド数を変更できません。']);
+      }
+    }
+
+    // 延期後は試合日だけでは開始済みと判別できない。締切後や再延期でも解除しない。
+    if ($match->match_date > $today) {
+      $match->scorecard_started = true;
+    }
   }
 
   /**
