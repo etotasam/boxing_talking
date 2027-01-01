@@ -5,6 +5,7 @@ namespace Tests\Feature\Database;
 use App\Models\Boxer;
 use App\Models\BoxingMatch;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,37 @@ class MatchScorecardMigrationTest extends TestCase
         DB::table('match_scorecard_rounds')->insert($round);
     }
 
+    /** APIを経由しない書き込みでも範囲外の回番号・カウント・手動点を拒否する。 */
+    public function testDatabaseRejectsInvalidRoundInputs(): void
+    {
+        [, $round] = $this->createCard();
+        $table = 'match_scorecard_rounds';
+        $row = DB::table($table)->where('match_scorecard_id', $round['match_scorecard_id']);
+        foreach ([
+            ['round_number' => 0],
+            ['red_knockdowns' => 4],
+            ['blue_knockdowns' => 4],
+            ['red_deductions' => 4],
+            ['blue_deductions' => 4],
+            ['manual_loser_score' => 5],
+            ['manual_loser_score' => 10],
+        ] as $invalid) {
+            try {
+                DB::table($table)->insert($invalid + ['round_number' => 2] + $round);
+                $this->fail('範囲外の登録を許可しました ' . json_encode($invalid));
+            } catch (QueryException $error) {
+                $this->assertStringContainsString('scorecard_round_inputs', $error->getMessage());
+            }
+            try {
+                $row->update($invalid);
+                $this->fail('範囲外の更新を許可しました ' . json_encode($invalid));
+            } catch (QueryException $error) {
+                $this->assertStringContainsString('scorecard_round_inputs', $error->getMessage());
+            }
+        }
+        $this->assertDatabaseHas($table, $round);
+    }
+
     public function testRollbackAndReapplyOnInMemoryDatabase(): void
     {
         if (DB::connection()->getDatabaseName() !== ':memory:') {
@@ -50,13 +82,16 @@ class MatchScorecardMigrationTest extends TestCase
         }
         $cards = require database_path('migrations/2026_12_29_000001_create_match_scorecards_table.php');
         $rounds = require database_path('migrations/2026_12_29_000002_create_match_scorecard_rounds_table.php');
+        $constraints = require database_path('migrations/2026_12_29_000004_constrain_match_scorecard_round_inputs.php');
         $this->createCard();
+        $constraints->down();
         $rounds->down();
         $cards->down();
         $this->assertFalse(Schema::hasTable('match_scorecard_rounds'));
         $this->assertFalse(Schema::hasTable('match_scorecards'));
         $cards->up();
         $rounds->up();
+        $constraints->up();
         [$card] = $this->createCard();
         $this->assertDatabaseHas('match_scorecards', [
             'id' => $card['id'], 'version' => 1, 'scoring_rule_version' => 1,
