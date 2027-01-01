@@ -18,6 +18,14 @@ class ApiRequestMiddleware
      */
     public function handle(Request $request, Closure $next)
     {
+        // 採点は元のJSONキーで検証し、PUTや認証失敗も含めて本人の応答を保存させない。
+        if ($request->is('api/match/*/scorecard')) {
+            $response = $next($request);
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
+        }
+
         $requestData = $request->all();
         $snakeCaseData = $this->recursiveSnakeCase($requestData);
         $request->replace($snakeCaseData);

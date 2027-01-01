@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use Exception;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\Request;
 use App\Services\MatchService;
 use App\Services\AuthService;
@@ -142,8 +143,11 @@ class MatchController extends ApiController
         $updateMatchData = $request->validatedUpdateData();
         try {
             $this->matchService->updateMatch($matchId, $updateMatchData);
+        } catch (ValidationException $e) {
+            return response()->json(['success' => false, 'message' => $e->errors(), 'errorCode' => false], 422);
         } catch (Exception $e) {
-            return $this->responseInvalidQuery($e->getMessage());
+            report($e);
+            return $this->responseInvalidQuery('Failed update match');
         }
 
         return $this->responseSuccessful("Success update match");

@@ -7,6 +7,7 @@ use App\Models\BoxerTitleSnapshot;
 use App\Models\BoxingMatch;
 use App\Models\Grade;
 use App\Models\Organization;
+use App\Models\WeightDivision;
 use Database\Seeders\GradeSeeder;
 use Database\Seeders\OrganizationSeeder;
 use Database\Seeders\WeightDivisionSeeder;
@@ -121,7 +122,7 @@ class ShowMatchTest extends TestCase
             'red_boxer_id' => Boxer::factory(),
             'blue_boxer_id' => Boxer::factory(),
             'grade_id' => Grade::query()->where('grade', $grade)->firstOrFail()->id,
-            'weight_id' => 1,
+            'weight_id' => WeightDivision::query()->where('weight', 'ヘビー')->firstOrFail()->id,
             'match_date' => $matchDate,
         ]);
     }

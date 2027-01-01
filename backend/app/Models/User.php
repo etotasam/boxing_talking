@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -37,6 +38,7 @@ class User extends Authenticatable
      * @var array<int, string>
      */
     protected $hidden = [
+        'scorecards',
         // 'id',
         'email',
         'password',
@@ -53,6 +55,11 @@ class User extends Authenticatable
     protected $casts = [
         'created_at' => 'datetime',
     ];
+
+    public function scorecards(): HasMany
+    {
+        return $this->hasMany(MatchScorecard::class, 'user_id');
+    }
 
     public function prediction()
     {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Models\Boxer;
@@ -37,13 +38,21 @@ class BoxingMatch extends Model
     ];
 
     protected $hidden = [
+        'scorecards',
+        'scorecard_started',
         'created_at',
         'updated_at',
     ];
 
     protected $casts = [
         'created_at' => 'datetime',
+        'scorecard_started' => 'boolean',
     ];
+
+    public function scorecards(): HasMany
+    {
+        return $this->hasMany(MatchScorecard::class, 'match_id');
+    }
 
     public function comments()
     {
